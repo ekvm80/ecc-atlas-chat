@@ -7,8 +7,11 @@ import base64, gzip, hashlib, json, sys
 sys.path.insert(0, ".")
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
+import os
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+os.chdir(ROOT)
 SEC = "secrets"
-SITE = "site"
+SITE = "."
 
 pin = open(f"{SEC}/pin.txt").read().strip()
 key = base64.b64decode(open(f"{SEC}/bundle_key.b64").read())

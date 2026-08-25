@@ -26,7 +26,7 @@ from collections import Counter, defaultdict
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 ROOT_DEFAULT = "/Users/bylee/Documents/Research_Knowledge/ECC_Research_Atlas"
-OUT_DIR_DEFAULT = "/Users/bylee/Documents/Research_Knowledge/ECC_Atlas_Chat/site"
+OUT_DIR_DEFAULT = "/Users/bylee/Documents/Research_Knowledge/ECC_Atlas_Chat"
 SECRETS_DIR_DEFAULT = "/Users/bylee/Documents/Research_Knowledge/ECC_Atlas_Chat/secrets"
 
 INCLUDE = [
