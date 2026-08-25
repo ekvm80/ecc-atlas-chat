@@ -1,0 +1,17 @@
+{
+  "v": 2,
+  "built": "2026-08-25",
+  "chunks": 7057,
+  "docs": 1011,
+  "bytes": 2758994,
+  "layers": {
+    "paper_card": 1763,
+    "source_note": 2675,
+    "concept": 280,
+    "paper": 2025,
+    "material_system": 145,
+    "experiment": 60,
+    "lab_position": 81,
+    "knowledge_output": 28
+  }
+}

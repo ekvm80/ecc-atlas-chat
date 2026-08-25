@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ECC Atlas Q&A</title>
+<style>
+  :root{
+    --bg:#f4f6f8; --card:#ffffff; --ink:#1c2733; --mut:#6b7a89;
+    --acc:#263247; --accl:#9cc0ff; --ok:#2e7d32; --err:#b3261e;
+    --bubble-u:#263247; --bubble-a:#eef2f6; --line:#dde4ea;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo",
+       "Malgun Gothic","Noto Sans KR",sans-serif;background:var(--bg);color:var(--ink)}
+  header{background:var(--acc);color:#fff;padding:14px 20px;display:flex;
+         align-items:baseline;gap:12px}
+  header h1{font-size:17px;margin:0;font-weight:700}
+  header .sub{font-size:12px;opacity:.75}
+  main{max-width:860px;margin:0 auto;padding:18px 16px 90px}
+
+  /* PIN gate */
+  #gate{max-width:360px;margin:12vh auto 0;text-align:center;background:var(--card);
+        border:1px solid var(--line);border-radius:14px;padding:34px 28px;
+        box-shadow:0 2px 10px rgba(20,35,55,.06)}
+  #gate h2{margin:0 0 6px;font-size:19px}
+  #gate p{margin:0 0 18px;color:var(--mut);font-size:13px;line-height:1.5}
+  #pinrow{display:flex;gap:10px;justify-content:center;margin-bottom:14px}
+  .pinbox{width:52px;height:60px;border:1.5px solid var(--line);border-radius:10px;
+          font-size:26px;text-align:center;font-weight:700;color:var(--ink);
+          background:#fafbfc;outline:none;transition:border-color .15s}
+  .pinbox:focus{border-color:var(--acc)}
+  .pinbox.shake{border-color:var(--err);animation:shake .3s}
+  @keyframes shake{25%{transform:translateX(-5px)}75%{transform:translateX(5px)}}
+  #gate button{width:100%;padding:12px;border:none;border-radius:10px;
+        background:var(--acc);color:#fff;font-size:15px;font-weight:600;cursor:pointer}
+  #gate button:disabled{opacity:.55;cursor:wait}
+  #gatemsg{min-height:18px;font-size:13px;color:var(--err);margin-top:10px}
+
+  /* chat */
+  #chatwrap{display:none}
+  #meta{font-size:12px;color:var(--mut);text-align:center;margin-bottom:14px}
+  #log{display:flex;flex-direction:column;gap:16px}
+  .msg{display:flex;flex-direction:column}
+  .msg.user{align-items:flex-end}
+  .msg .who{font-size:11px;color:var(--mut);margin-bottom:4px}
+  .bubble{max-width:82%;padding:11px 14px;border-radius:14px;font-size:14.5px;
+          line-height:1.65;white-space:pre-wrap;word-break:break-word}
+  .msg.user .bubble{background:var(--bubble-u);color:#fff;border-bottom-right-radius:4px}
+  .msg.ai .bubble{background:var(--card);border:1px solid var(--line);
+                  border-bottom-left-radius:4px}
+  .msg.ai .bubble.thinking{color:var(--mut);font-style:italic}
+  .srcs{margin-top:10px;padding-top:8px;border-top:1px dashed var(--line);
+        font-size:12px;color:var(--mut)}
+  .srcs a{color:#3b6db4;text-decoration:none;word-break:break-all}
+  .srcs a:hover{text-decoration:underline}
+
+  /* composer */
+  #composer{position:fixed;left:0;right:0;bottom:0;background:
+    linear-gradient(transparent,var(--bg) 30%);padding:22px 16px 18px}
+  #composer .inner{max-width:860px;margin:0 auto;display:flex;gap:10px}
+  #q{flex:1;padding:13px 16px;border:1.5px solid var(--line);border-radius:12px;
+     font-size:15px;font-family:inherit;outline:none;background:var(--card)}
+  #q:focus{border-color:var(--acc)}
+  #send{padding:0 22px;border:none;border-radius:12px;background:var(--acc);
+        color:#fff;font-size:15px;font-weight:600;cursor:pointer}
+  #send:disabled{opacity:.55;cursor:wait}
+  #status{text-align:center;font-size:12px;color:var(--mut);height:16px;margin-top:8px}
+</style>
+</head>
+<body>
+
+<div id="gate">
+  <h2>ECC Research Atlas</h2>
+  <p>지식 아틀라스 질의응답 페이지입니다.<br>접근 암호 4자리를 입력하세요.</p>
+  <div id="pinrow">
+    <input class="pinbox" type="tel" maxlength="1" inputmode="numeric" autocomplete="off">
+    <input class="pinbox" type="tel" maxlength="1" inputmode="numeric" autocomplete="off">
+    <input class="pinbox" type="tel" maxlength="1" inputmode="numeric" autocomplete="off">
+    <input class="pinbox" type="tel" maxlength="1" inputmode="numeric" autocomplete="off">
+  </div>
+  <button id="unlock">열기</button>
+  <div id="gatemsg"></div>
+</div>
+
+<div id="chatwrap">
+  <header>
+    <h1>ECC Atlas Q&amp;A</h1>
+    <span class="sub" id="hdrsub"></span>
+  </header>
+  <main>
+    <div id="meta"></div>
+    <div id="log"></div>
+  </main>
+  <div id="composer">
+    <div class="inner">
+      <input id="q" type="text" placeholder="아틀라스에 대해 질문하세요…" autocomplete="off">
+      <button id="send">질문</button>
+    </div>
+    <div id="status"></div>
+  </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>
