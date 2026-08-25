@@ -106,9 +106,13 @@ async function loadBundle() {
 function enterChat(meta) {
   $("#gate").style.display = "none";
   $("#chatwrap").style.display = "block";
-  const layers = meta.layers ? Object.entries(meta.layers).map(([k, v]) => `${k} ${v}`).join(" · ") : "";
+  // layers in meta are CHUNK counts per layer, not document counts — label them as such
+  const layers = meta.layers
+    ? Object.entries(meta.layers).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v}`).join(" · ")
+    : "";
   $("#meta").textContent =
-    `${meta.docs || "?"}개 문서 · ${meta.chunks || "?"} 청크 · ${meta.built || ""} 빌드${layers ? " | " + layers : ""}`;
+    `${meta.docs || "?"}개 문서 · ${meta.chunks || "?"} 청크 · ${meta.built || ""} 빌드` +
+    (layers ? `\n레이어별 검색 청크 수: ${layers}` : "");
   $("#hdrsub").textContent = "source-grounded Q&A";
   $("#q").focus();
 }
