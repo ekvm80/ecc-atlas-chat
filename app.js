@@ -70,7 +70,7 @@ async function derivePinKey(pin) {
   const enc = new TextEncoder();
   const base = await crypto.subtle.importKey("raw", enc.encode(pin), "PBKDF2", false, ["deriveKey"]);
   return crypto.subtle.deriveKey(
-    { name: "PBKDF2", salt: new Uint8Array(32), iterations: 150000, hash: "SHA-256" },
+    { name: "PBKDF2", salt: new Uint8Array(32), iterations: 100000, hash: "SHA-256" },
     base, { name: "AES-GCM", length: 256 }, false, ["decrypt"]
   );
 }

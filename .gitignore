@@ -1,3 +1,4 @@
+.wrangler/
 secrets/
 .venv/
 .DS_Store

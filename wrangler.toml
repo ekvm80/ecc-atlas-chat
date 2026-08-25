@@ -5,7 +5,10 @@ compatibility_date = "2025-08-01"
 [vars]
 ALLOWED_ORIGIN = "https://ekvm80.github.io"
 PAGES_META_URL = "https://ekvm80.github.io/ecc-atlas-chat/bundle_meta.json"
-GEMINI_MODEL = "gemini-2.5-flash"
+GEMINI_MODEL = "gemini-3.1-flash-lite"
+
+[ai]
+binding = "AI"
 
 # Secrets (wrangler secret put <NAME>):
 #   BUNDLE_KEY_B64, TOKEN_SECRET, PIN_VERIFY, GEMINI_API_KEY

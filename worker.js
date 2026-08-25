@@ -64,7 +64,7 @@ async function deriveKekFromPin(pin) {
   const enc = new TextEncoder();
   const base = await crypto.subtle.importKey("raw", enc.encode(pin), "PBKDF2", false, ["deriveKey"]);
   return crypto.subtle.deriveKey(
-    { name: "PBKDF2", salt: new Uint8Array(32), iterations: 150000, hash: "SHA-256" },
+    { name: "PBKDF2", salt: new Uint8Array(32), iterations: 100000, hash: "SHA-256" },
     base, { name: "AES-GCM", length: 256 }, false, ["encrypt"]
   );
 }
@@ -95,8 +95,25 @@ async function gemini(model, apiKey, body, stream = false) {
   });
 }
 
+// Workers AI fallback (runs inside Cloudflare's network, no geo restriction)
+async function workersAI(env, sysPrompt, userText, stream = false) {
+  const model = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
+  const messages = [
+    { role: "system", content: sysPrompt },
+    { role: "user", content: userText },
+  ];
+  if (stream) {
+    return env.AI.run(model, { messages, stream: true });
+  }
+  const r = await env.AI.run(model, { messages });
+  return { response: r.response || "" };
+}
+
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
+    // make env/ctx reachable from helpers (json(), etc.)
+    globalThis.env = env;
+    globalThis.ctx = ctx;
     const url = new URL(request.url);
     const ip = request.headers.get("CF-Connecting-IP") || "unknown";
 
@@ -160,12 +177,25 @@ export default {
         `Question: ${q}\nJSON array only:`;
       const r = await gemini(env.GEMINI_MODEL, env.GEMINI_API_KEY, {
         contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: { temperature: 0.2, maxOutputTokens: 200 },
+        generationConfig: { temperature: 0.2, maxOutputTokens: 1000, thinkingConfig: { thinkingBudget: 0 } },
       });
-      if (!r.ok) return json({ error: `gemini ${r.status}` }, 502);
-      const j = await r.json();
-      const text = (j.candidates?.[0]?.content?.parts?.map((p) => p.text).join("") || "")
-        .replace(/```json|```/g, "").trim();
+      let text = "";
+      if (r.ok) {
+        const j = await r.json();
+        text = (j.candidates?.[0]?.content?.parts?.map((p) => p.text).join("") || "")
+          .replace(/```json|```/g, "").trim();
+      } else if (r.status === 400 || r.status === 403 || r.status === 404 || r.status === 429) {
+        // geo-blocked, model unavailable, or quota exceeded -> Workers AI fallback
+        try {
+          const fb = await workersAI(env,
+            "Output ONLY a compact single-line JSON array of 5-10 short English keyword strings. No prose, no markdown fences, no line breaks.",
+            prompt);
+          text = String(fb.response).replace(/```json|```/g, "").trim();
+          console.log("expand fallback text:", text.slice(0, 200));
+        } catch (e) { console.log("expand fallback error:", String(e.message).slice(0,120)); return json({ keywords: [] }); }
+      } else {
+        return json({ error: `gemini ${r.status}` }, 502);
+      }
       let keywords = [];
       try { keywords = JSON.parse(text); } catch {
         const m = text.match(/\[[\s\S]*\]/);
@@ -184,11 +214,11 @@ export default {
         return json({ error: `질문 한도 초과 (IP당 하루 ${ASK_DAILY}회)` }, 429);
       }
 
-      let q = "", ctx = [];
-      try { ({ q, ctx } = await request.json()); } catch {}
-      if (!q || !Array.isArray(ctx) || !ctx.length) return json({ error: "bad request" }, 400);
-      if (ctx.length > 12) ctx = ctx.slice(0, 12);
-      const ctxText = ctx.join("\n\n---\n\n");
+      let q = "", pass = [];
+      try { ({ q, ctx: pass } = await request.json()); } catch {}
+      if (!q || !Array.isArray(pass) || !pass.length) return json({ error: "bad request" }, 400);
+      if (pass.length > 12) pass = pass.slice(0, 12);
+      const ctxText = pass.join("\n\n---\n\n");
 
       const sysPrompt =
 `You are the ECC Research Atlas assistant. Answer STRICTLY from the numbered context passages below.
@@ -202,46 +232,78 @@ Rules:
       const body = {
         systemInstruction: { parts: [{ text: sysPrompt }] },
         contents: [{ role: "user", parts: [{ text: `Question: ${q}\n\nContext passages:\n${ctxText}` }] }],
-        generationConfig: { temperature: 0.3, maxOutputTokens: 1400 },
+        generationConfig: { temperature: 0.3, maxOutputTokens: 2048, thinkingConfig: { thinkingBudget: 0 } },
       };
-      const gr = await gemini(env.GEMINI_MODEL, env.GEMINI_API_KEY, body, true);
-      if (!gr.ok) {
-        const t = await gr.text().catch(() => "");
-        return json({ error: `Gemini 오류 (${gr.status}): ${t.slice(0, 200)}` }, 502);
+      const userText = `Question: ${q}\n\nContext passages:\n${ctxText}`;
+      // Buffer the entire Gemini stream first. Gemini 3.x sometimes returns a
+      // valid stream whose visible text is empty (thinking-only); buffering lets
+      // us detect that and fall back to Workers AI instead of sending nothing.
+      let textOut = "";
+      let geminiErr = null;
+      try {
+        const gr = await gemini(env.GEMINI_MODEL, env.GEMINI_API_KEY, body, true);
+        if (!gr.ok) {
+          const t = await gr.text().catch(() => "");
+          console.log("gemini http", gr.status, "body:", t.slice(0, 250));
+          if (!(gr.status === 400 || gr.status === 403 || gr.status === 404 || gr.status === 429)) {
+            return json({ error: `Gemini 오류 (${gr.status}): ${t.slice(0, 200)}` }, 502);
+          }
+          throw new Error(`gemini ${gr.status}`);
+        }
+        const reader = gr.body.getReader();
+        const dec = new TextDecoder();
+        let buf = "";
+        let gotText = false;
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buf += dec.decode(value, { stream: true });
+          let nl;
+          while ((nl = buf.indexOf("\n")) >= 0) {
+            const line = buf.slice(0, nl).trim();
+            buf = buf.slice(nl + 1);
+            if (!line.startsWith("data:")) continue;
+            const payload = line.slice(5).trim();
+            if (payload === "[DONE]") continue;
+            try {
+              const j = JSON.parse(payload);
+              const delta = j.candidates?.[0]?.content?.parts?.map((p) => p.text || "").join("") || "";
+              if (delta) { textOut += delta; gotText = true; }
+            } catch {}
+          }
+        }
+        if (!gotText) { console.log("gemini empty stream -> fallback"); throw new Error("gemini empty stream"); }
+      } catch (e) {
+        console.log("gemini path failed:", String(e.message).slice(0, 120), "-> workersai fallback");
+        geminiErr = e;
+        textOut = "";
       }
+
       rl.ask.get(ip).count++;
 
       const { readable, writable } = new TransformStream();
       const writer = writable.getWriter();
       const enc = new TextEncoder();
       ctx.waitUntil((async () => {
-        const reader = gr.body.getReader();
-        const dec = new TextDecoder();
-        let buf = "";
         try {
-          for (;;) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            buf += dec.decode(value, { stream: true });
-            let nl;
-            while ((nl = buf.indexOf("\n")) >= 0) {
-              const line = buf.slice(0, nl).trim();
-              buf = buf.slice(nl + 1);
-              if (!line.startsWith("data:")) continue;
-              const payload = line.slice(5).trim();
-              if (payload === "[DONE]") continue;
-              try {
-                const j = JSON.parse(payload);
-                const delta = j.candidates?.[0]?.content?.parts?.map((p) => p.text || "").join("") || "";
-                if (delta) await writer.write(enc.encode(`data:${JSON.stringify({ d: delta })}\n\n`));
-              } catch {}
-            }
+          if (textOut) {
+            // Gemini succeeded: emit buffered text
+            await writer.write(enc.encode(`data:${JSON.stringify({ d: textOut })}\n\n`));
+          } else {
+            // Gemini failed/empty: Workers AI fallback, non-streaming (deterministic)
+            console.log("calling workersai fallback (non-stream)");
+            const fb = await workersAI(env, sysPrompt, userText, false);
+            const txt = String(fb.response || "").trim();
+            console.log("workersai fallback returned", txt.length, "chars");
+            if (txt) await writer.write(enc.encode(`data:${JSON.stringify({ d: txt })}\n\n`));
+            else await writer.write(enc.encode(`data:${JSON.stringify({ d: "죄송합니다. 일시적인 LLM 오류입니다. 잠시 후 다시 시도하세요." })}\n\n`));
           }
           await writer.write(enc.encode("data:[DONE]\n\n"));
         } catch (e) {
-          try { await writer.write(enc.encode(`data:${JSON.stringify({ d: `\n[스트림 오류: ${e.message}]` })}\n\n`)); } catch {}
+          console.log("ask stream error:", String(e.message).slice(0, 150));
+          try { await writer.write(enc.encode(`data:${JSON.stringify({ d: `\n[스트림 오류: ${e.message}]` })}\n\n`)); await writer.write(enc.encode("data:[DONE]\n\n")); } catch {}
         } finally {
-          await writer.close();
+          try { await writer.close(); } catch {}
         }
       })());
       return new Response(readable, {
